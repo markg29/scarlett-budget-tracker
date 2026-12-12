@@ -165,7 +165,7 @@ main,.card,.bubble{overflow-wrap:anywhere;word-break:break-word}.item>div,.ent>d
 // ====== ISANG BESES LANG: i-paste dito ang Apps Script URL (nagtatapos sa /exec) ======
 const API_URL='https://script.google.com/macros/s/AKfycbyqsMv_r7FbAmSJWvGhMFmHh177hiO2KS6onWPpFovH_HbmoizYhLB2bfHjetTDthIJfA/exec';
 const API_PIN='';
-const NEED_VER=25;const BUILD='nov20-v49';   // pinakabagong bersyon ng Code.gs na kailangan ng app na ito
+const NEED_VER=26;const BUILD='dec12-v51';   // pinakabagong bersyon ng Code.gs na kailangan ng app na ito
 const USER_NAME='Mark';   // pangalan na babatiin ni Kapi   // kung may PIN sa Code.gs, ilagay din dito
 // =======================================================================================
 //#LOGIC-START
@@ -491,8 +491,8 @@ function crunch(CC,buf,shift){
 function buyRoom(P,CC,buf){
   if(!P||!P.ok)return null;
   buf=+buf||0;
-  const b=Math.max(0,Math.round(P.surplus)),c7=Math.max(0,Math.round(P.cashSurplus)),c14=CC?Math.floor(Math.max(0,CC.min-buf)*0.8/100)*100:null,cash=c14===null?c7:Math.min(c7,c14),room=Math.floor(Math.min(b,cash)/100)*100;
-  return{room,budget:b,cash7:c7,cash14:c14,cash,by:cash<b?'cash':b<cash?'budget':'pareho'};
+  const b=Math.max(0,Math.round(P.surplus)),c7=Math.max(0,Math.round(P.cashSurplus)),c14=CC?Math.floor(Math.max(0,CC.min-buf)*0.8/100)*100:null,cash=c14===null?c7:Math.min(c7,c14),s14=(P.strict&&P.strict.on)?Math.max(0,Math.round(P.strict.left14)):null,room=Math.floor(Math.min(b,cash,s14===null?Infinity:s14)/100)*100;
+  return{room,budget:b,cash7:c7,cash14:c14,cash,s14,by:(s14!==null&&s14<Math.min(b,cash))?'c14':cash<b?'cash':b<cash?'budget':'pareho'};
 }
 // Sobrang pera mula sa iisang kalendaryo ng pera (30 araw): pwedeng kunin para sa personal, ligtas na gastusin kada linggo, at pinakamababang pera sa 14 araw. Binawasan ng 20% ang lahat. Iisang pondo ito sa buyRoom: ang kinuha para sa personal ay bawas sa pwedeng idagdag na bili.
 function headroom(CC30,buf){
@@ -527,7 +527,7 @@ function simBuy(st,log,pay,hist,shist,tr,today,sup,amt,mode,terms){
   const B=run(pay.concat([row])),k=supKey(sup),sa=A.P.rows.find(r=>r.key===k)||null,sb=B.P.rows.find(r=>r.key===k)||null;
   const side=(X,s)=>({budget:X.P.budget,R:X.P.R,used:r2(X.P.spentM+X.P.dueSup),ratio:X.P.ratio,surplus:X.P.surplus,cash:X.cash,min:X.CC.min,minDate:X.CC.minDate,low:X.CC.low,pool7:X.P.cashPool,cashSurplus:X.P.cashSurplus,reserve:s?s.reserve:0,fund:s?s.fund:0,spent:s?s.spent:0});
   return{ok:true,amt,mode:cashMode?'cash':'credit',terms,sup,before:side(A,sa),after:side(B,sb),buf,
-    overSup:!!(sa&&sa.reserve>0&&amt>sa.fund),overBudget:amt>A.P.R};
+    overSup:!!(sa&&sa.reserve>0&&amt>sa.fund),overBudget:amt>A.P.R,overC14:!!(A.P.strict&&A.P.strict.on&&amt>A.P.strict.left14),left14:A.P.strict&&A.P.strict.on?A.P.strict.left14:null,cap14:A.P.strict?A.P.strict.cap14:0};
 }
 function aging(pay,today){
   const B=[['Overdue'],['Sa loob ng 7 araw'],['8 hanggang 14 araw'],['15 hanggang 21 araw'],['22 hanggang 30 araw'],['Mahigit 30 araw']].map(x=>({l:x[0],tot:0,sup:0,n:0}));
@@ -552,18 +552,20 @@ function dailySales(log,shist){
   Object.keys(k).forEach(d=>{m[d]=k[d];});
   return m;
 }
+// Strict na budget: nakapirming benta kada araw (default ₱30,000) ang base ng budget, hindi ang tantya ng app. 0 = patay (gamitin ang tantya).
+function strictBase(st){const raw=st&&st.strict_sales;if(raw===undefined||raw===null||String(raw).trim()==='')return 30000;const n=+raw;return n>0?Math.round(n):0;}
 function monthPlan(st,log,pay,hist,today,cash,shist){
   hist=Array.isArray(hist)?hist:[];
   const ms=today.slice(0,8)+'01',y=+today.slice(0,4),mo=+today.slice(5,7),dim=new Date(Date.UTC(y,mo,0)).getUTCDate(),dayNo=+today.slice(8,10);
   const bp=+st.budget_pct,fp=+st.future_pct,BUY=(bp>=50&&bp<=100?bp:85)/100,FUTP=(fp>=50&&fp<=100?fp:85)/100,buf=+st.buffer||0; // pambili = 85% ng tantyang benta (base sa totoong bili mo kontra benta, 78-90%)
   const daily=dailySales(log,shist),w28=addDays(today,-27),sd={};Object.keys(daily).filter(d=>d>=w28&&d<=today).forEach(d=>{sd[d]=daily[d];});
   const nd=Object.keys(sd).length;if(nd<3)return{ok:false};
-  const avgDaily=Object.keys(sd).reduce((t,k)=>t+sd[k],0)/nd;
+  const avgDaily=Object.keys(sd).reduce((t,k)=>t+sd[k],0)/nd,SB=strictBase(st),EFF=SB>0?Math.min(SB,avgDaily):0; // strict: ang mas mababa sa nakapirming benta at sa totoong average ang ginagamit
   const soFar=Object.keys(daily).filter(d=>d>=ms&&d<=today).reduce((t,d)=>t+daily[d],0),todayHas=!!sd[today];
   const daysLeft=dim-dayNo+(todayHas?0:1),remDays=[];for(let i=0;i<daysLeft;i++)remDays.push(addDays(today,todayHas?i+1:i));
   const SAFE=0.95,FUT=FUTP;let futureSales=avgDaily*daysLeft*FUT,lowWeek=null,rhythm=false;
   {const w7=Object.keys(sd).filter(d=>d>addDays(today,-7));if(w7.length>=4){const a7=w7.reduce((t,d)=>t+sd[d],0)/w7.length;if(a7<0.85*avgDaily)lowWeek={act:Math.round(a7),exp:Math.round(avgDaily)};}}
-  const proj=Math.round(soFar+futureSales),budget=Math.round(proj*BUY),pRate=persRate(pay,today),persM=Math.round(pRate*daysLeft); // personal ang una: nakalaan na bago ang stock
+  const proj=Math.round(soFar+futureSales),budget=SB>0?Math.round(EFF*dim):Math.round(proj*BUY),pRate=persRate(pay,today),persM=Math.round(pRate*daysLeft); // personal ang una: nakalaan na bago ang stock
   const sp=supSpend(log,pay,hist,today,ms),vis=supVisits(log,pay,hist,today),end14=addDays(today,14),dueBy={};
   const un=pay.filter(p=>p.status!=='Paid'&&String(p.due)<=end14);
   const counted=p=>{const d=buyDate(p);return !!d&&p.status!=='Paid'&&d>=ms&&d<=today&&(!hMaxP||d>hMaxP);},hMaxP=hist.reduce((m,x)=>String(x.date)>m?String(x.date):m,'');
@@ -573,12 +575,13 @@ function monthPlan(st,log,pay,hist,today,cash,shist){
   const legacy=unS.filter(p=>!/^\d{4}-\d{2}-\d{2}$/.test(String(p.receipt||'')));
   const dueSup=r2(sum(legacy,p=>+p.amount||0)),dueSupAll=r2(sum(unS,p=>+p.amount||0)),dueAll=r2(sum(un,p=>+p.amount||0));
   const spentM=r2(Object.keys(sp).reduce((t,k)=>t+sp[k].amt,0)),persDue=r2(sum(pay.filter(p=>p.type==='Personal'&&p.status!=='Paid'&&String(p.due)<=today.slice(0,8)+String(dim).padStart(2,'0')),p=>+p.amount||0)),R=r2(budget-spentM-dueSup-persM-persDue); // personal na bayarin na due bago matapos ang buwan: nakalaan na rin
+  const sp14=supSpend(log,pay,hist,today,addDays(today,-13)),b14=r2(Object.keys(sp14).reduce((t,k)=>t+sp14[k].amt,0)+dueSup),cap14=Math.round(EFF*14),STR={on:SB>0,dim,base:SB,eff:Math.round(EFF),capped:SB>0&&EFF<SB,cap14,bought14:b14,left14:Math.max(0,cap14-b14)}; // limit sa huling 14 araw (bili + bayarin na walang resibo)
   const keys={};Object.keys(sp).concat(Object.keys(vis),Object.keys(dueBy)).forEach(k=>{keys[k]=1;});
   const names={},nm=(n)=>{const k=supKey(n);if(k&&!names[k])names[k]=String(n).trim();};hist.forEach(x=>nm(x.supplier));log.forEach(l=>{if(l.supplier)nm(l.supplier);});pay.forEach(p=>{if(p.type==='Supplier')nm(p.name);});
   const rows=Object.keys(keys).filter(k=>k).map(k=>{const v=vis[k]||null,reserve=v?Math.round(v.left*v.avg):0,reserve7=v?Math.round(Math.min(v.left,v.left7)*v.avg):0;return{key:k,name:(sp[k]&&sp[k].name)||names[k]||k,spent:r2(sp[k]?sp[k].amt:0),due:r2(dueBy[k]||0),visit:v,reserve,reserve7};})
     .sort((a,b)=>(a.visit?a.visit.every:999)-(b.visit?b.visit.every:999)||b.spent-a.spent);
   const totalR=r2(sum(rows,x=>x.reserve)),ratio=totalR>0?Math.min(1,Math.max(0,R)/totalR):1;
-  rows.forEach(x=>{x.fund=Math.min(x.reserve,Math.round(x.reserve*ratio));x.short=x.reserve-x.fund;}); // hati-hati: pantay na porsyento ng inaasahang bili ng bawat supplier
+  rows.forEach(x=>{x.fund=SB>0?x.reserve:Math.min(x.reserve,Math.round(x.reserve*ratio));x.short=x.reserve-x.fund;}); // strict: hindi pinaliliit ang hati ng supplier (base sa dating bili niya); ang kabuuang budget at 14-araw na limit ang humahadlang // hati-hati: pantay na porsyento ng inaasahang bili ng bawat supplier
   // modelo ng pera: papasok na benta, gastos, at kung ilang bahagi ng bili ay cash (COD) o utang
   const inflow=Math.round(avgDaily*SAFE),opexRate=Math.round(sum(log.filter(l=>l.date>=w28&&l.date<=today),l=>+l.opex||0)/28);
   const buyRate=Math.round(rows.reduce((t,x)=>t+(x.visit&&!x.visit.idle&&x.visit.avg>0?x.visit.avg/x.visit.every:0),0));
@@ -595,7 +598,7 @@ function monthPlan(st,log,pay,hist,today,cash,shist){
   rows.forEach(x=>{const v=x.visit,n=v&&!v.idle?v.left:0,m=v&&!v.idle?Math.min(v.left,v.left7):0,b=n>0?Math.floor(x.fund/n):0,c=(m>0&&x.short7>0)?Math.floor(x.fund7/m):Infinity,cash=c<b;
     x.n=n;x.pvLimit=cash?'cash':'budget';x.pvBasis=cash?x.fund7:x.fund;x.pvDiv=cash?m:n;x.perVisit=n>0?Math.min(b,c):0;});
   const unnamed=sp['']?r2(sp[''].amt):0,totalReserve=totalR,reserve7=r2(sum(rows,x=>x.reserve7));
-  return{ok:true,buyPct:BUY,futPct:FUTP,proj,soFar,avgDaily:Math.round(avgDaily),daysLeft,rhythm,lowWeek,future:Math.round(futureSales),budget,spentM,unnamed,dueSup,dueSupAll,dueAll,R,persM,persDue,persRate:pRate,cashPool,minB:r2(minB),totalReserve,surplus:r2(R-totalReserve),ratio,ratio7,reserve7,need7,cashSurplus:r2(cashPool-need7),model:{inflow,opexRate,persRate:pRate,buyRate,cashRate,creditRate,cashShare,terms},rows};
+  return{ok:true,strict:STR,buyPct:BUY,futPct:FUTP,proj,soFar,avgDaily:Math.round(avgDaily),daysLeft,rhythm,lowWeek,future:Math.round(futureSales),budget,spentM,unnamed,dueSup,dueSupAll,dueAll,R,persM,persDue,persRate:pRate,cashPool,minB:r2(minB),totalReserve,surplus:r2(R-totalReserve),ratio,ratio7,reserve7,need7,cashSurplus:r2(cashPool-need7),model:{inflow,opexRate,persRate:pRate,buyRate,cashRate,creditRate,cashShare,terms},rows};
 }
 // Pagtimbang ng isang bili laban sa budget (walang salita rito, mga dahilan lang). Ginagamit ng babala sa Bili at Gastos.
 function buyCheck(P,supplier,amt){
@@ -606,6 +609,7 @@ function buyCheck(P,supplier,amt){
   else if(x&&x.reserve>0&&x.n>0&&amt>x.perVisit+(x.pvLimit==='cash'?0:Math.max(0,P.surplus))){ // sobra sa bahagi ng bisitang ito at wala nang sobrang budget na sasalo
     const left=Math.max(0,x.pvBasis-amt);f.push({t:'visit',name:x.name,over:amt-x.perVisit,pv:x.perVisit,basis:x.pvBasis,div:x.pvDiv,cash:x.pvLimit==='cash',left,rest:x.pvDiv-1,next:x.pvDiv>1?Math.floor(left/(x.pvDiv-1)):0});}
   if(amt>P.R)f.push({t:'month',R:Math.max(0,P.R)});
+  if(P.strict&&P.strict.on&&amt>P.strict.left14)f.push({t:'c14',left:P.strict.left14,cap:P.strict.cap14,bought:P.strict.bought14});
   return f;
 }
 
@@ -741,7 +745,7 @@ function mbCard(t){
   const lowC=CC&&CC.low,tiles=`<div class="grid2" style="margin:8px 0">
 <div class="tile"><div class="sm mute">Natirang budget</div><b class="${P.R<0?'neg':''}">${peso(P.R)}</b><div class="sm ${bShort?'neg':'pos'}">${bShort?'⚠ Kulang ng '+peso(-P.surplus)+' sa inaasahang bili':'✓ Kasya ang inaasahang bili'}</div></div>
 <div class="tile"><div class="sm mute">Pinakamababang cash, 14 araw</div><b class="${lowC?'neg':'pos'}">${CC?pe(CC.min):pe(P.cashPool)}</b><div class="sm ${lowC?'neg':'pos'}">${lowC?'⚠ Sa '+dlabel(CC.minDate):'✓ Hindi bababa sa buffer'}</div></div></div>`;
-  const warn=lowC?`<div class="banner warn">⚠️ Kapag bumili ka sa dating dalas, maaaring bumaba ang pera mo sa <b>${pe(CC.min)}</b> sa <b>${dlabel(CC.minDate)}</b>${buf0?' (mas mababa sa buffer mong '+peso(buf0)+')':''}. Bawasan ang bili o ipagpaliban ang ilang bayarin.</div>`:(cShort?`<div class="banner warn">⚠️ Kahit kasama ang papasok na benta, kulang pa rin ang pera mo ng <b>${peso(-P.cashSurplus)}</b> para sa inaasahang bili sa susunod na 7 araw. Unahin ang mahalagang supplier at bawasan ang iba.</div>`:(bShort?`<div class="banner warn">⚠️ Hindi kasya ang budget ng buwan sa lahat ng inaasahang bili. Ang mabagal na supplier ang unang kulang.</div>`:''));
+  const warn=lowC?`<div class="banner warn">⚠️ Kapag bumili ka sa dating dalas, maaaring bumaba ang pera mo sa <b>${pe(CC.min)}</b> sa <b>${dlabel(CC.minDate)}</b>${buf0?' (mas mababa sa buffer mong '+peso(buf0)+')':''}. Bawasan ang bili o ipagpaliban ang ilang bayarin.</div>`:(cShort?`<div class="banner warn">⚠️ Kahit kasama ang papasok na benta, kulang pa rin ang pera mo ng <b>${peso(-P.cashSurplus)}</b> para sa inaasahang bili sa susunod na 7 araw. Unahin ang mahalagang supplier at bawasan ang iba.</div>`:(bShort?`<div class="banner warn">⚠️ Hindi kasya ang budget ng buwan sa lahat ng inaasahang bili.${P.strict.on?' Hindi pinaliit ang hati ng bawat supplier, kaya wala munang madadagdag.':' Ang mabagal na supplier ang unang kulang.'}</div>`:''));
   const BV=buyVsSales(S.log,S.pay,S.hist,S.shist,t,P.buyPct,4),bvc=r=>r===null?'':r>1?'#c0392b':r>P.buyPct+0.05?'#d9a441':'var(--pri)';
   const bvWarn=BV.status==='mataas'?`<div class="banner warn">⚠️ Mas marami ang nabili mo (<b>${pe(BV.a28.buy)}</b>) kaysa nabenta (<b>${pe(BV.a28.sales)}</b>) sa nakaraang 4 na linggo, labis na <b>${pe(BV.excess)}</b>. Nakababad na ang pera sa stock o utang. Dahan-dahan muna sa bagong order.</div>`:'';
   const bvChip=BV.status==='mataas'?'<span class="chip bad">⚠ mataas</span>':BV.status==='medyo'?'<span class="chip am">medyo mataas</span>':BV.status==='ok'?'<span class="chip ok">✓ normal</span>':'<span class="chip">kulang ang datos</span>';
@@ -752,15 +756,14 @@ ${BV.weeks.map(w=>`<div class="row sm" style="padding:6px 0 0;border:0"><span>${
 <div class="row"><span>Huling 2 linggo</span><b style="color:${bvc(BV.a14.ratio)}">${BV.a14.ratio===null?'—':Math.round(BV.a14.ratio*100)+'%'}</b></div>
 <div class="sm mute" style="margin-top:6px">Ang karaniwan mong bili ay mga ${Math.round(P.buyPct*100)}% ng benta (budget %). Kapag lampas 100% nang tuloy-tuloy, mas marami ang nabibili kaysa nabebenta, kaya nababad ang pera sa stock o sa utang. Ang bili ay stock na nalog at bayarin sa supplier, kasama ang utang. Hanggang kahapon lang, at hindi binibilang ang linggong kulang ang benta log.${mnum>=11?' Normal na tumaas ang bili bago mag-Pasko, basta kaya pa ng pera (tingnan ang Forecast 30 araw).':''}</div></div></details>`:'';
   const RM=buyRoom(P,CC,buf0),room=RM?RM.room:0;
-  const roomWhy=room>0?`Dagdag ito sa mga bili na nakaplano na. Kaya ng budget ng buwan: <b>${peso(RM.budget)}</b> · Kaya ng pera: <b>${peso(RM.cash)}</b>. Ang mas mababa ang sinusunod, kaya hindi ka magigipit. Tantya, hindi garantiya.`:`Walang maidadagdag ngayon. ${RM&&RM.budget<=0?'Wala nang sobra sa budget ng buwan. ':''}${RM&&RM.cash<=0?'Kulang ang pera para sa dagdag na bili. ':''}Huwag munang dagdagan ang bili hanggang bumaba ang bayarin o tumaas ang benta.`;
+  const roomWhy=room>0?`Dagdag ito sa mga bili na nakaplano na. Kaya ng budget ng buwan: <b>${peso(RM.budget)}</b> · Kaya ng pera: <b>${peso(RM.cash)}</b>${RM.s14!==null?' · Natira sa 14-araw na limit: <b>'+peso(RM.s14)+'</b>':''}. Ang mas mababa ang sinusunod, kaya hindi ka magigipit. Tantya, hindi garantiya.`:`Walang maidadagdag ngayon. ${RM&&RM.s14!==null&&RM.s14<100?'Naabot na ang strict na limit sa huling 14 araw. ':''}${RM&&RM.budget<=0?'Wala nang sobra sa budget ng buwan. ':''}${RM&&RM.cash<=0?'Kulang ang pera para sa dagdag na bili. ':''}Huwag munang dagdagan ang bili hanggang bumaba ang bayarin o tumaas ang benta.`;
   const roomRow=RM?`<div class="row" style="border:0;padding-bottom:0"><span><b>Pwedeng idagdag na bili ngayon</b></span><b class="${room>0?'pos':'neg'}" style="font-size:1.3em">${peso(room)}</b></div><div class="sm mute" style="margin-bottom:8px">${roomWhy}</div>`:'';
   const low=P.lowWeek?`<div class="banner warn">⚠️ Mababa ang benta nitong huling 7 araw (~${peso(P.lowWeek.act)}/araw, dapat ~${peso(P.lowWeek.exp)}). Maaaring mataas pa ang estimate ng budget.</div>`:'';
   const bufv=+S.settings.buffer||0,lst=P.rows.filter(x=>x.reserve>0).sort((x,y)=>y.reserve-x.reserve);
   const hd=(n,t)=>`<div style="font-weight:700;margin:14px 0 2px;color:var(--pri-d)">${n}. ${t}</div>`,cap=t=>`<div class="sm mute" style="margin:2px 0 4px">${t}</div>`;
   const how=`<details class="grp"><summary>Paano nakuwenta</summary><div style="padding:0 14px 12px">
 ${hd(1,'Budget ng buwan')}${cap('Ito ang pwede mong ipambili ngayong buwan.')}
-${row('Estimated na benta ng buwan',peso(P.proj))}${cap('Benta na '+peso(P.soFar)+' (buo) + '+peso(P.future)+' na estimate sa natitirang '+P.daysLeft+' araw. '+Math.round(P.futPct*100)+'% lang ng karaniwang benta ang binibilang sa natitirang araw dahil hindi pa ito nangyayari, para hindi masyadong mataas ang budget. Mababago mo ito sa Settings.')}
-${row('Budget sa pambili <span class="mute sm">('+Math.round(P.buyPct*100)+'% ng estimated na benta)</span>',peso(P.budget))}
+${P.strict.on?row('Strict na benta kada araw',peso(P.strict.eff))+cap('Ito ang ginamit imbes na tantya ng app: '+peso(P.strict.base)+' kada araw (Settings)'+(P.strict.capped?', pero mas mababa ang totoong average mo kaya iyon ang sinunod':'')+'. Hindi na ginagamit ang 85%.')+row('Budget sa pambili <span class="mute sm">('+peso(P.strict.eff)+' × '+P.strict.dim+' araw sa buwan)</span>',peso(P.budget)):row('Estimated na benta ng buwan',peso(P.proj))+cap('Benta na '+peso(P.soFar)+' (buo) + '+peso(P.future)+' na estimate sa natitirang '+P.daysLeft+' araw. '+Math.round(P.futPct*100)+'% lang ng karaniwang benta ang binibilang sa natitirang araw dahil hindi pa ito nangyayari, para hindi masyadong mataas ang budget. Mababago mo ito sa Settings.')+row('Budget sa pambili <span class="mute sm">('+Math.round(P.buyPct*100)+'% ng estimated na benta)</span>',peso(P.budget))}
 ${row('Nabili na ngayong buwan','− '+peso(P.spentM))}${cap('Kasama ang stock na nalog at ang bayad sa supplier. Kapag nalog mo ang stock at binayaran din ang bill nito, baka madoble. Ang "Walang supplier na nakalagay" ay stock na walang supplier.')}
 ${P.dueSup>0?row('Bayarin sa supplier na wala pang resibo <span class="mute sm">(14 araw)</span>','− '+peso(P.dueSup)):''}${P.dueSupAll>P.dueSup?cap('May '+peso(P.dueSupAll-P.dueSup)+' pang bayarin sa supplier na may resibo sa ibang buwan. Hindi ito binabawas dito dahil bili iyon ng ibang buwan.'):''}
 ${row('Nakalaan para sa personal <span class="mute sm">(~'+peso(P.persRate)+' kada araw × '+P.daysLeft+' araw)</span>','− '+peso(P.persM))}${cap(P.persRate>0?'Unang inilalaan ang personal bago ang stock. Base ito sa karaniwang personal na gastos mo na hindi nakaiskedyul (huling 28 araw). Ang nakaiskedyul na personal na bayarin ay nasa Bayarin na.':'Wala pang nalog na mabilis na personal na gastos sa huling 28 araw, kaya wala pang nakalaan. I-record ang personal na gastos (Mabilis na gastos o Bayarin → Personal) para makalaan ito.')}
@@ -779,15 +782,16 @@ ${bufv?row('Buffer','− '+peso(bufv)):''}
 ${row('<b>Cash na pwedeng ipambili</b>'+(P.minB-bufv<0?' <span class="mute sm">(hindi bumababa sa ₱0)</span>':''),pe(P.cashPool))}
 ${row('Kailangan sa inaasahang bili, 7 araw',pe(P.need7))}${cap(P.model.terms<=7?'Lahat ng bili ay binibilang na cash dahil maikli ang utang mo ('+P.model.terms+' araw).':'Cash lang ang binibilang agad ('+Math.round(P.model.cashShare*100)+'% ng bili mo, base sa mga nalog mong stock). Ang credit ay babayaran pagkalipas ng ~'+P.model.terms+' araw, kaya hindi pa ito binibilang dito.')}
 ${row('<b>'+(cShort?'Kulang ang pera':'Sobra sa pera')+'</b>',pe(Math.abs(P.cashSurplus)),cShort?'neg':'pos')}
-${RM?hd(4,'Pwedeng idagdag na bili ngayon')+cap('Ang pinakamababa sa mga ito ang sinusunod. Iisang pondo ito sa "Pwedeng kunin para sa personal" sa Home: kapag kumuha ka para sa personal, bababa ito.')+row('Sobra sa budget ng buwan',peso(RM.budget))+row('Sobra sa pera, 7 araw',peso(RM.cash7))+(RM.cash14!==null?row('Kaya ng pera, 14 araw <span class="mute sm">(pinakamababang cash bawas buffer, binawasan ng 20%)</span>',peso(RM.cash14)):'')+row('<b>Pwedeng idagdag na bili</b>',peso(room),room>0?'pos':'neg'):''}
+${RM?hd(4,'Pwedeng idagdag na bili ngayon')+cap('Ang pinakamababa sa mga ito ang sinusunod. Iisang pondo ito sa "Pwedeng kunin para sa personal" sa Home: kapag kumuha ka para sa personal, bababa ito.')+row('Sobra sa budget ng buwan',peso(RM.budget))+(RM.s14!==null?row('Natira sa strict na limit, 14 araw <span class="mute sm">('+peso(P.strict.cap14)+' − nabili '+peso(P.strict.bought14)+')</span>',peso(RM.s14)):'')+row('Sobra sa pera, 7 araw',peso(RM.cash7))+(RM.cash14!==null?row('Kaya ng pera, 14 araw <span class="mute sm">(pinakamababang cash bawas buffer, binawasan ng 20%)</span>',peso(RM.cash14)):'')+row('<b>Pwedeng idagdag na bili</b>',peso(room),room>0?'pos':'neg'):''}
 </div></details>`;
   const n=P.rows.length,nOk=P.rows.filter(x=>x.fund>0).length,more=n>8&&!ui.supQ?`<button class="ghost full" id="budMore" style="margin-top:8px" data-act="budall">${ui.budAll?'Ipakita ang top 8 lang':'Ipakita lahat ('+n+' supplier)'}</button>`:'';
   const un=P.unnamed>0?`<div class="row" style="border-top:1px dashed var(--line);border-bottom:0"><span class="mute">Walang supplier na nakalagay</span><span>${peso(P.unnamed)}</span></div>`:'';
   const alerts=[warn,bvWarn,low].filter(Boolean),nA=alerts.length,st=RM?(room>0?(nA?'am':'ok'):'bad'):(nA?'am':'ok');
   const stChip={ok:'<span class="chip ok">✓ Pwede</span>',am:'<span class="chip am">⚠ Mag-ingat</span>',bad:'<span class="chip bad">⚠ Huwag munang dagdagan</span>'}[st];
-  const head=`<div class="card" id="buyHead"><h3>Pwede ba akong bumili? ${stChip}</h3>${roomRow}${tiles}${alerts[0]||''}${nA>1?`<div class="sm mute">May ${nA-1} pang babala sa Mga detalye.</div>`:''}</div>`;
+  const SR=P.strict&&P.strict.on?P.strict:null,s14pc=SR&&SR.cap14>0?Math.min(100,Math.round(SR.bought14/SR.cap14*100)):0,strictRow=SR?`<div class="row" style="border:0;padding-bottom:0"><span>Strict na limit, huling 14 araw</span><b>${s14pc}%</b></div><div class="pb" style="margin:4px 0 2px"><i style="width:${s14pc}%;background:${SR.bought14>SR.cap14?'#c0392b':s14pc>=85?'#d9a441':'var(--pri)'}"></i></div><div class="sm mute" style="margin-bottom:6px">Nabili ${peso(SR.bought14)} ng ${peso(SR.cap14)} (${peso(SR.eff)} kada araw × 14)${SR.capped?'. Mas mababa sa '+peso(SR.base)+' ang totoong average mo kaya iyon ang ginamit':''}.</div>`:'';
+  const head=`<div class="card" id="buyHead"><h3>Pwede ba akong bumili? ${stChip}</h3>${roomRow}${strictRow}${tiles}${alerts[0]||''}${nA>1?`<div class="sm mute">May ${nA-1} pang babala sa Mga detalye.</div>`:''}</div>`;
   const full=`<div class="card"><h3>Budget sa stock <span class="mute sm">(${mname})</span></h3>${obar}${alerts.slice(1).join('')}${simCard(P)}${bvD}${how}
-<div class="sub" style="margin-top:12px">Mga supplier <span class="mute sm">(${n}) · ${nOk} ang may inaasahang bili pa</span></div><div class="sm mute">${P.ratio<1?'Kasya ang budget sa <b>'+Math.round(P.ratio*100)+'%</b> ng inaasahang bili. Hinati nang pantay sa lahat ng supplier ang kulang. ':''}Ang bar ay nabili na ÷ inaasahang bili ngayong buwan.</div>
+<div class="sub" style="margin-top:12px">Mga supplier <span class="mute sm">(${n}) · ${nOk} ang may inaasahang bili pa</span></div><div class="sm mute">${P.strict.on?(P.ratio<1?'Strict: hindi pinaliit ang hati ng bawat supplier (base sa dating bili nila). Kulang ang kabuuang budget ng <b>'+peso(-P.surplus)+'</b> sa lahat ng inaasahang bili, kaya wala munang madadagdag. ':''):(P.ratio<1?'Kasya ang budget sa <b>'+Math.round(P.ratio*100)+'%</b> ng inaasahang bili. Hinati nang pantay sa lahat ng supplier ang kulang. ':'')}Ang bar ay nabili na ÷ inaasahang bili ngayong buwan.</div>
 <input type="search" id="supQ" placeholder="Hanapin ang supplier..." autocomplete="off" value="${esc(ui.supQ||'')}" style="margin:6px 0">
 <div id="supList2">${mbRows()}</div><div id="supNone" class="mute sm hid" style="padding:8px 0">Walang nakitang supplier.</div>${un}${more}</div>`;
   return {head,full};
@@ -848,8 +852,17 @@ ${avgM!==null?`<div class="row sm" style="font-weight:600;border-bottom:0"><span
   const from=ym+'-01',to=ym+'-'+String(new Date(Date.UTC(+ym.slice(0,4),+ym.slice(5,7),0)).getUTCDate()).padStart(2,'0'),to2=to<t?to:t,sp=supSpend(S.log,S.pay,S.hist,to2,from),keys=Object.keys(sp).filter(k=>sp[k].amt>0).sort((a,b)=>sp[b].amt-sp[a].amt),tot=keys.reduce((a,k)=>a+sp[k].amt,0),V=supVisits(S.log,S.pay,S.hist,t);
   const supCard=keys.length?`<div class="card"><h3>Supplier ngayong ${mlab(ym)}</h3><div class="sm mute">Pinakamalaki ang binili mo sa itaas.</div>${keys.slice(0,10).map(k=>`<div class="row sm"><span>${esc(sp[k].name||'Walang supplier na nakalagay')}<div class="mute">${tot>0?Math.round(sp[k].amt/tot*100):0}% ng kabuuan${V[k]?' · karaniwang order kada '+V[k].every+' araw, ~'+peso(V[k].avg):''}</div></span><b>${peso(Math.round(sp[k].amt))}</b></div>`).join('')}
 ${keys.length>10?`<div class="sm mute" style="margin-top:6px">At ${keys.length-10} pang supplier.</div>`:''}<div class="row" style="border-bottom:0"><span>Kabuuan</span><b>${peso(Math.round(tot))}</b></div></div>`:'';
+  const avgCard=(()=>{ // live: karaniwang gastos kada supplier, galing sa parehong kuwenta ng budget
+    const P=planNow();if(!P.ok)return '<div class="card"><h3>Karaniwang gastos kada supplier</h3><div class="mute">Kulang pa ang benta log (kailangan ng 3+ araw na may benta sa huling 28 araw).</div></div>';
+    const L=P.rows.filter(x=>x.visit).map(x=>({n:x.name,v:x.visit,avg:x.visit.avg,wk:Math.round(x.visit.avg/x.visit.every*7),mo:Math.round(x.visit.avg/x.visit.every*30),spent:x.spent})).sort((a,b)=>(a.v.idle-b.v.idle)||b.mo-a.mo);
+    const act=L.filter(x=>!x.v.idle),tot=act.reduce((t,x)=>t+x.mo,0),mx=Math.max(1,...act.map(x=>x.mo)),shown=ui.avgAll?L:L.slice(0,10),sr=P.strict&&P.strict.on?P.strict.eff*30:0;
+    const cmp=sr>0?`<div class="${tot>sr?'banner warn':'sm'}" style="margin:8px 0">${tot>sr?'⚠️ ':''}Kung ganito pa rin ang dalas, ang bili mo ay mga <b>${peso(tot)}</b> kada buwan. Ang strict na budget mo ay <b>${peso(sr)}</b> (${peso(P.strict.eff)} × 30).${tot>sr?' Mas mataas ang bili, kaya kailangang bawasan.':' Kasya ito.'}</div>`:'';
+    return `<div class="card"><h3>Karaniwang gastos kada supplier</h3><div class="sm mute">Live mula sa mga bili mo (huling 150 araw). Ang avg ay kalahating average at kalahating median ng bawat bili. ~Kada buwan = avg ÷ dalas × 30.</div>
+<div class="row" style="border:0;padding-bottom:0"><span><b>Kabuuan, ${act.length} supplier</b></span><b>${peso(tot)}<span class="sm mute"> /buwan</span></b></div>${cmp}
+${shown.map(x=>`<div style="padding:9px 0;border-top:1px dashed var(--line);${x.v.idle?'opacity:.55':''}"><div class="row" style="border:0;padding:0"><span><b>${esc(x.n)}</b></span><b>${peso(x.mo)}<span class="sm mute"> /buwan</span></b></div><div class="pb" style="margin:4px 0"><i style="width:${x.v.idle?0:Math.round(x.mo/mx*100)}%"></i></div><div class="sm mute">Avg <b>${peso(x.avg)}</b> kada order · kada ~${x.v.every} araw · ~${peso(x.wk)} kada linggo · ${x.v.n} order · huli ${dlabel(x.v.last)}${x.v.idle?' · matagal nang walang bili (hindi binibilang)':''}</div></div>`).join('')}
+${L.length>10?`<button class="ghost full" style="margin-top:8px" data-act="avgall">${ui.avgAll?'Ipakita ang top 10 lang':'Ipakita lahat ('+L.length+' supplier)'}</button>`:''}</div>`;})();
   const ac=accCard(),accF=ac?`<details class="xgrp fold" data-keep="r_acc"${kopen('r_acc')}><summary><span>Estimate vs actual</span><i class="sm mute">Gaano kalapit ang estimate sa totoong benta, bawat linggo</i></summary><div class="gin">${ac.replace(/<h3>[\s\S]*?<\/h3>/,'')}</div></details>`:'';
-  return `<h2 style="margin:0 0 10px">Reports</h2>${sumCard}${cmpCard}${supCard}${reviewCard()}${accF}`;
+  return `<h2 style="margin:0 0 10px">Reports</h2>${sumCard}${cmpCard}${avgCard}${supCard}${reviewCard()}${accF}`;
 }
 function backupCard(){return `<div class="card"><h3>Backup</h3><div class="sm mute">I-download ang kopya ng lahat ng datos mo (log, bayarin, wallets, supplier, kasaysayan) bilang file. Itabi ito sa ligtas na lugar.</div><button class="ghost full" style="margin-top:8px" data-act="backup">⬇️ I-download ang backup</button><label style="margin-top:14px">I-restore mula sa backup</label><input type="file" accept=".json,application/json" data-restore><div class="sm mute" style="margin-top:6px">Papalitan nito ang LAHAT ng datos ngayon. Awtomatiko munang dino-download ang kasalukuyang datos bago palitan.</div></div>`;}
 function cashCard(){
@@ -867,9 +880,10 @@ function simHTML(){
   if(!R.ok)return '<div class="sm mute">Kulang pa ang datos para sa estimate.</div>';
   const b=R.before,a=R.after,B=[];
   // 1) budget
-  if(R.overSup||R.overBudget){const w=[];
+  if(R.overSup||R.overBudget||R.overC14){const w=[];
     if(R.overSup)w.push('Lampas ito ng '+peso(R.amt-b.fund)+' sa pwede pang bilhin kay '+esc(R.sup)+' ('+peso(b.fund)+').');
     if(R.overBudget)w.push('Lampas sa natirang budget ng buwan ('+peso(Math.max(0,b.R))+').');
+    if(R.overC14)w.push('Lampas sa strict na limit na '+peso(R.cap14)+' kada 14 araw (pwede pa: '+peso(R.left14)+').');
     B.push(['warn','⚠️ Budget: '+w.join(' ')]);
   }else B.push(['ok','✓ Okay ang budget. Kasya ang '+peso(R.amt)+' sa natirang budget ('+peso(b.R)+')'+(b.reserve>0?' at sa pwede pang bilhin kay '+esc(R.sup)+' ('+peso(b.fund)+')':'')+'.'+(b.surplus<0?'<div class="sm" style="font-weight:500;margin-top:4px">Pero kulang na ang budget ng buwan para sa lahat ng inaasahang bili, kaya mababawasan ang pwede sa ibang supplier.</div>':'')]);
   // 2) pera
@@ -938,6 +952,7 @@ function overMsg(supplier,amt,date){
       ?'Lampas ito ng '+peso(x.over)+' sa kayang bilhin ni '+x.name+' sa susunod na 7 araw ('+peso(x.pv)+' bawat order, kulang ang pera).'
       :'Lampas ito ng '+peso(x.over)+' sa budget bawat order kay '+x.name+' ('+peso(x.pv)+' = '+peso(x.basis)+' ÷ '+x.div+' pang bisita). Matitira na lang ang '+peso(x.left)+' para sa '+x.rest+' pang bisita niya'+(x.rest>1?' (mga '+peso(x.next)+' bawat isa)':'')+'.');
     else if(x.t==='month')m.push('Lampas din ito sa natirang budget ng buwan ('+peso(x.R)+').');
+    else if(x.t==='c14')m.push('Lampas ito sa strict na limit na '+peso(x.cap)+' kada 14 araw: nabili na ang '+peso(x.bought)+' sa huling 14 araw, '+peso(x.left)+' na lang ang pwede.');
   });
   return m.join('\n');
 }
@@ -1355,11 +1370,11 @@ function renderSet(){
 <label>Apps Script Web App URL</label><input name="url" value="${esc(cfg.url)}" placeholder="https://script.google.com/macros/s/.../exec">
 <label>PIN (kung nilagay mo sa Code.gs)</label><input name="pin" value="${esc(cfg.pin)}" type="password" autocomplete="off">
 <button class="full">I-save at i-test</button></form></div>`;
-  const PCT=['budget_pct','future_pct'],sv=k=>(k==='budget_pct'||k==='future_pct')?(+s[k]>=50&&+s[k]<=100?+s[k]:85):(+s[k]||0);
-  const F=[['opening_cash','Panimulang Cash','Cash na hawak mo nung nagsimula ka mag-log'],['opening_gcash','Panimulang GCash','Balance ng GCash wallet nung nagsimula ka'],['opening_drawer','Panimulang Pera ng GCash','Cash sa drawer ng cash-in at load'],['opening_huling','Panimulang Huling Benta','Perang iniwan mo sa store bilang huling benta'],['opening_utang','Panimulang Utang ng iba','Total na utang sa iyo nung nagsimula ka (hindi kasama sa Kabuuang pera)'],['opening_personal','Panimulang Personal','Pera na pang-sarili mo'],['opening_barya','Panimulang Barya','Coins ng store, hiwalay sa Pondo'],['buffer','Buffer','Pinakamababang cash na gusto mong laging may natitira'],['budget_pct','Budget sa pambili (% ng estimated na benta)','Default 85. Mas mababa = mas konserbatibo. Ang bili mo sa nakaraang buwan ay nasa Reports.'],['future_pct','Benta sa natitirang araw (% ng karaniwan)','Default 85. Ito ang bahagi ng karaniwang benta na binibilang sa mga araw na wala pa. Mas mababa = mas konserbatibo.'],['loan_interest','Interes ng utang kada buwan','Gastos lang ang interes, hindi ang buong hulog. Kasama ito sa tubo kapag may hulog na nabayaran sa buwan']];
+  const PCT=['budget_pct','future_pct'],sv=k=>k==='strict_sales'?strictBase(s):(k==='budget_pct'||k==='future_pct')?(+s[k]>=50&&+s[k]<=100?+s[k]:85):(+s[k]||0);
+  const F=[['opening_cash','Panimulang Cash','Cash na hawak mo nung nagsimula ka mag-log'],['opening_gcash','Panimulang GCash','Balance ng GCash wallet nung nagsimula ka'],['opening_drawer','Panimulang Pera ng GCash','Cash sa drawer ng cash-in at load'],['opening_huling','Panimulang Huling Benta','Perang iniwan mo sa store bilang huling benta'],['opening_utang','Panimulang Utang ng iba','Total na utang sa iyo nung nagsimula ka (hindi kasama sa Kabuuang pera)'],['opening_personal','Panimulang Personal','Pera na pang-sarili mo'],['opening_barya','Panimulang Barya','Coins ng store, hiwalay sa Pondo'],['buffer','Buffer','Pinakamababang cash na gusto mong laging may natitira'],['strict_sales','Strict na benta kada araw (₱)','Ito ang base ng budget: ₱30,000 = ₱420,000 kada 14 araw, at hindi lalampas dito ang bili. Ilagay ang 0 para gamitin ang tantya ng app.'],['budget_pct','Budget sa pambili (% ng estimated na benta)','Default 85. Gagamitin lang kapag 0 ang Strict na benta. Ang bili mo sa nakaraang buwan ay nasa Reports.'],['future_pct','Benta sa natitirang araw (% ng karaniwan)','Default 85. Ito ang bahagi ng karaniwang benta na binibilang sa mga araw na wala pa. Mas mababa = mas konserbatibo.'],['loan_interest','Interes ng utang kada buwan','Gastos lang ang interes, hindi ang buong hulog. Kasama ito sa tubo kapag may hulog na nabayaran sa buwan']];
   const fold=(k,title,hint,html)=>html?`<details class="xgrp fold" data-keep="${k}"${kopen(k)}><summary><span>${title}</span><i class="sm mute">${hint}</i></summary><div class="gin">${html.replace(/<h3>[\s\S]*?<\/h3>/,'')}</div></details>`:'';
   const folds=fold('s_pool','Pera pambili','Alin sa mga wallet ang pwedeng ipambili ng stock',poolMgr())+fold('s_wal','Mga wallet','Dagdag, itago o burahin ang wallet',walletMgr())+fold('s_sup','Mga supplier','Listahan ng supplier',supMgr())+fold('s_hist','Kasaysayan ng bili sa supplier','Pang-budget lang',histMgr())+fold('s_sales','Kasaysayan ng benta','Pandagdag na datos sa estimate ng benta',salesMgr())+fold('s_bak','Backup','I-download ang kopya ng lahat ng datos mo',backupCard());
-  if(!ui.setEdit)return conn+`<div class="card"><h3>Pera</h3>${F.map(f=>`<div class="row"><span>${f[1]}<div class="sm mute">${f[2]}</div></span><b>${PCT.includes(f[0])?sv(f[0])+'%':peso(+s[f[0]]||0)}</b></div>`).join('')}
+  if(!ui.setEdit)return conn+`<div class="card"><h3>Pera</h3>${F.map(f=>`<div class="row"><span>${f[1]}<div class="sm mute">${f[2]}</div></span><b>${f[0]==='strict_sales'?(strictBase(s)?peso(strictBase(s))+'/araw':'Patay'):PCT.includes(f[0])?sv(f[0])+'%':peso(+s[f[0]]||0)}</b></div>`).join('')}
 <button class="ghost full" data-act="setedit">✏️ Baguhin</button></div>${folds}`;
   return conn+`<div class="sm mute" style="margin:0 4px 10px">Bersyon ng app: ${BUILD}</div><div class="card"><h3>Baguhin ang Settings</h3><div class="banner warn">Baguhin lang ito kung sigurado ka. Apektado ang lahat ng balance at forecast.</div><form id="fSet">
 ${F.map(f=>`<label>${f[1]} <span class="mute sm">· ${f[2]}</span></label><input type="number" name="${f[0]}" inputmode="decimal" step="any" value="${sv(f[0])}">`).join('')}
@@ -1428,6 +1443,7 @@ document.addEventListener('click',async ev=>{
     return;
   }
   if(a==='budall'){ui.budAll=!ui.budAll;return render();}
+  if(a==='avgall'){ui.avgAll=!ui.avgAll;return render();}
   if(a==='moreent'){ui.entN=(ui.entN||3)+5;return render();}
   if(a==='morebuy'){ui.buyN=(ui.buyN||5)+10;return render();}
   if(a==='lessbuy'){ui.buyN=5;return render();}
@@ -1598,10 +1614,11 @@ document.addEventListener('submit',async ev=>{
   }else if(f.id==='fPaid'){
     if(await run({action:'editPaid',id:d.pid,type:d.type,name:d.name,amount:d.amount,paidDate:d.paidDate,wallet:d.wallet,notes:d.notes},'Na-save ✓')){ui.paidEdit=null;render();}
   }else if(f.id==='fSet'){
-    const keys=['opening_cash','opening_gcash','opening_drawer','opening_huling','opening_utang','opening_personal','opening_barya','buffer','loan_interest','budget_pct','future_pct'],lab={opening_cash:'Cash',opening_gcash:'GCash',opening_drawer:'Pera ng GCash',opening_huling:'Huling Benta',opening_utang:'Utang ng iba',opening_personal:'Personal',opening_barya:'Barya',buffer:'Buffer',loan_interest:'Interes ng utang kada buwan',budget_pct:'Budget sa pambili %',future_pct:'Benta sa natitirang araw %'};
-    const ch=keys.filter(k=>(+d[k]||0)!==(+S.settings[k]||0));
+    const keys=['opening_cash','opening_gcash','opening_drawer','opening_huling','opening_utang','opening_personal','opening_barya','buffer','loan_interest','strict_sales','budget_pct','future_pct'],cur=k=>k==='strict_sales'?strictBase(S.settings):(+S.settings[k]||0),lab={strict_sales:'Strict na benta kada araw',opening_cash:'Cash',opening_gcash:'GCash',opening_drawer:'Pera ng GCash',opening_huling:'Huling Benta',opening_utang:'Utang ng iba',opening_personal:'Personal',opening_barya:'Barya',buffer:'Buffer',loan_interest:'Interes ng utang kada buwan',budget_pct:'Budget sa pambili %',future_pct:'Benta sa natitirang araw %'};
+    const ch=keys.filter(k=>(+d[k]||0)!==cur(k));
     if(!ch.length){ui.setEdit=false;return render();}
-    if(!confirm('I-save ang pagbabago?\n\n'+ch.map(k=>lab[k]+': '+(+S.settings[k]||0)+' → '+(+d[k]||0)).join('\n')))return;
+    if(ch.includes('strict_sales')&&srvVer!==null&&srvVer<26){toast('⚠️ I-update muna ang Code.gs sa v26 para ma-save ang Strict na benta','err');return;}
+    if(!confirm('I-save ang pagbabago?\n\n'+ch.map(k=>lab[k]+': '+cur(k)+' → '+(+d[k]||0)).join('\n')))return;
     if(await run({action:'saveSettings',settings:Object.fromEntries(ch.map(k=>[k,d[k]]))},'Na-save ✓')){ui.setEdit=false;render();}
   }else if(f.id==='fWal'){
     const body={action:'saveWallet',id:d.wid||undefined,name:d.name};
