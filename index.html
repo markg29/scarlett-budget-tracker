@@ -165,7 +165,7 @@ main,.card,.bubble{overflow-wrap:anywhere;word-break:break-word}.item>div,.ent>d
 // ====== ISANG BESES LANG: i-paste dito ang Apps Script URL (nagtatapos sa /exec) ======
 const API_URL='https://script.google.com/macros/s/AKfycbyqsMv_r7FbAmSJWvGhMFmHh177hiO2KS6onWPpFovH_HbmoizYhLB2bfHjetTDthIJfA/exec';
 const API_PIN='';
-const NEED_VER=26;const BUILD='dec12-v51';   // pinakabagong bersyon ng Code.gs na kailangan ng app na ito
+const NEED_VER=26;const BUILD='dec12-v52';   // pinakabagong bersyon ng Code.gs na kailangan ng app na ito
 const USER_NAME='Mark';   // pangalan na babatiin ni Kapi   // kung may PIN sa Code.gs, ilagay din dito
 // =======================================================================================
 //#LOGIC-START
@@ -789,12 +789,14 @@ ${RM?hd(4,'Pwedeng idagdag na bili ngayon')+cap('Ang pinakamababa sa mga ito ang
   const alerts=[warn,bvWarn,low].filter(Boolean),nA=alerts.length,st=RM?(room>0?(nA?'am':'ok'):'bad'):(nA?'am':'ok');
   const stChip={ok:'<span class="chip ok">✓ Pwede</span>',am:'<span class="chip am">⚠ Mag-ingat</span>',bad:'<span class="chip bad">⚠ Huwag munang dagdagan</span>'}[st];
   const SR=P.strict&&P.strict.on?P.strict:null,s14pc=SR&&SR.cap14>0?Math.min(100,Math.round(SR.bought14/SR.cap14*100)):0,strictRow=SR?`<div class="row" style="border:0;padding-bottom:0"><span>Strict na limit, huling 14 araw</span><b>${s14pc}%</b></div><div class="pb" style="margin:4px 0 2px"><i style="width:${s14pc}%;background:${SR.bought14>SR.cap14?'#c0392b':s14pc>=85?'#d9a441':'var(--pri)'}"></i></div><div class="sm mute" style="margin-bottom:6px">Nabili ${peso(SR.bought14)} ng ${peso(SR.cap14)} (${peso(SR.eff)} kada araw × 14)${SR.capped?'. Mas mababa sa '+peso(SR.base)+' ang totoong average mo kaya iyon ang ginamit':''}.</div>`:'';
+  const sCol={ok:'var(--pri)',am:'#d9a441',bad:'#c0392b'}[st],bWhy=RM?(room>0?({c14:'Ito ang natitira sa strict na limit na '+peso(SR?SR.cap14:0)+' kada 14 araw.',budget:'Ito ang natitira sa budget ng buwan.',cash:'Ito ang kaya ng pera mo sa susunod na 7 hanggang 14 araw.',pareho:'Ito ang kaya ng budget at ng pera mo.'}[RM.by]||''):('Huwag munang bumili. '+({c14:'Naabot na ang strict na limit sa huling 14 araw.',budget:'Naubos na ang budget ng buwan.',cash:'Kulang ang pera para sa dagdag na bili.',pareho:'Naubos na ang budget at ang pera.'}[RM.by]||''))):'Kulang pa ang datos para makuwenta.';
+  const big=RM?`<div class="card" id="buyBig" style="border-left:6px solid ${sCol};text-align:center;padding:18px 14px"><div class="sm mute">Pwede kang bumili ngayon ng</div><div class="big ${room>0?'pos':'neg'}" style="font-size:2.6em;line-height:1.15;margin:4px 0">${peso(room)}</div><div style="font-weight:600">${bWhy}</div>${lowC?`<div class="sm neg" style="margin-top:6px">⚠️ Bababa ang pera mo sa ${pe(CC.min)} sa ${dlabel(CC.minDate)}.</div>`:(room>0&&nA?'<div class="sm" style="margin-top:6px">⚠️ Mag-ingat: may babala sa Lahat ng detalye.</div>':'')}</div>`:'';
   const head=`<div class="card" id="buyHead"><h3>Pwede ba akong bumili? ${stChip}</h3>${roomRow}${strictRow}${tiles}${alerts[0]||''}${nA>1?`<div class="sm mute">May ${nA-1} pang babala sa Mga detalye.</div>`:''}</div>`;
   const full=`<div class="card"><h3>Budget sa stock <span class="mute sm">(${mname})</span></h3>${obar}${alerts.slice(1).join('')}${simCard(P)}${bvD}${how}
 <div class="sub" style="margin-top:12px">Mga supplier <span class="mute sm">(${n}) · ${nOk} ang may inaasahang bili pa</span></div><div class="sm mute">${P.strict.on?(P.ratio<1?'Strict: hindi pinaliit ang hati ng bawat supplier (base sa dating bili nila). Kulang ang kabuuang budget ng <b>'+peso(-P.surplus)+'</b> sa lahat ng inaasahang bili, kaya wala munang madadagdag. ':''):(P.ratio<1?'Kasya ang budget sa <b>'+Math.round(P.ratio*100)+'%</b> ng inaasahang bili. Hinati nang pantay sa lahat ng supplier ang kulang. ':'')}Ang bar ay nabili na ÷ inaasahang bili ngayong buwan.</div>
 <input type="search" id="supQ" placeholder="Hanapin ang supplier..." autocomplete="off" value="${esc(ui.supQ||'')}" style="margin:6px 0">
 <div id="supList2">${mbRows()}</div><div id="supNone" class="mute sm hid" style="padding:8px 0">Walang nakitang supplier.</div>${un}${more}</div>`;
-  return {head,full};
+  return {big,head,full};
 }
 function downloadBackup(){
   try{const blob=new Blob([JSON.stringify({app:'Kapi',made:new Date().toISOString(),build:BUILD,data:S},null,1)],{type:'application/json'}),u=URL.createObjectURL(blob),el=document.createElement('a');el.href=u;el.download='kapi-backup-'+todayStr()+'.json';document.body.appendChild(el);el.click();el.remove();setTimeout(()=>URL.revokeObjectURL(u),2000);toast('Na-download ang backup ✓','ok');return true;}catch(_){toast('⚠️ Hindi na-download','err');return false;}
@@ -1172,12 +1174,14 @@ ${verdict?`<div class="sm" style="margin-top:8px">${verdict}</div>`:''}</div>`;
 <div class="row"><span>Ligtas na gastusin kada linggo</span><b>${peso(f.weekly)}</b></div>
 <details class="mini"><summary class="sm">Ano ang ibig sabihin nito?</summary><div class="sm mute"><b>Pwedeng kunin para sa personal:</b> bukod sa nakalistang bayarin${fopt&&fopt.persRate>0?' at sa karaniwan mong personal na gastos':''}.<div style="margin-top:6px"><b>Ligtas na gastusin kada linggo:</b> para manatili sa buffer sa susunod na 4 na linggo, pagkatapos ng mga bayarin, stock, at gastos. 70% lang ng karaniwang kita ang isinama.${f.lowData?' Walang kita na isinama dahil kulang pa ang datos ng benta.':''}</div></div></details>`;
   const moreD=`<details class="xgrp hmore" data-keep="home"${kopen('home')}><summary><span>Mga detalye</span><i class="sm mute">Budget bawat supplier, Forecast 30 araw, Bilang ng Cash</i></summary><div class="gin">${BC.full}${fc}${cashCard()}</div></details>`;
-  return `<div class="two"><div>${hello}${mascot}${dueB}<div class="card"><h3>Kabuuang pera</h3><div class="big ${cls(f.total)}">${peso(f.total)}</div>
+  const allIn=`<div class="two"><div>${mascot}<div class="card"><h3>Kabuuang pera</h3><div class="big ${cls(f.total)}">${peso(f.total)}</div>
 <div class="sm mute" style="margin:4px 0 10px">Pera pambili ng stock: <b>${pe(f.cash0)}</b>${Math.abs(f.poolOut)>=0.005?' · hindi kasama ang '+pe(f.poolOut)+' ('+poolOutNames()+')':''} <button type="button" class="ghost sm" data-act="gopool" style="min-height:28px;padding:2px 10px;margin-left:4px">Palitan</button></div>
 ${tiles()}
 ${ui.bd?`<div class="bdbox"><b>Paano nabuo ang ${esc(bdW().name)}</b>${breakdown(S.settings,S.log,S.pay,S.transfers,ui.bd).map(x=>`<div class="row"><span>${x[0]}</span><span class="${x[1]<0?'neg':''}">${x[1]<0?'−':''}${peso(Math.abs(x[1]))}</span></div>`).join('')}<div class="row"><b>Kabuuan</b><b>${peso(wbal(calcWallets(S.settings,S.log,S.pay,S.transfers),bdW()))}</b></div><div class="sm mute">Kung may mali, hanapin dito kung alin ang sobra o kulang, tapos burahin o ayusin ang entry.</div>${ui.bd==='drawer'&&f.drawer>0?`<button class="full" style="margin-top:10px" data-act="drawer2cash">Ilipat ang ${peso(f.drawer)} sa Cash</button>`:''}</div>`:''}
 ${persHTML}</div>
 ${BC.head}</div><div><div class="card"><h3>Susunod na bayarin</h3>${up}${upMore}</div>${monthCard}${moreD}</div></div>`;
+  const kmsg=notes.length&&b!=='ok'?`<div class="sm mute" style="text-align:center;margin:-4px 0 12px">${msg}</div>`:'';
+  return `${hello}${BC.big||BC.head}${kmsg}${dueB}<details class="xgrp hmore" data-keep="homeall"${kopen('homeall')}><summary><span>Lahat ng detalye</span><i class="sm mute">Pera, bayarin, kita ngayong buwan, forecast</i></summary><div class="gin">${allIn}</div></details>`;
 }
 
 function logFields(t){
